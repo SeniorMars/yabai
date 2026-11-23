@@ -55,7 +55,7 @@ if [ ! -w "$MAN_DIR" ]; then
     exit 1
 fi
 
-AUTHOR="Christian-SC26"
+AUTHOR="SeniorMars"
 NAME="yabai"
 VERSION="7.3.5"
 EXPECTED_HASH="3b47ef35e8cf5fe6841b62e0ffc191032dbe74d6487333e820965726ce69f85d"

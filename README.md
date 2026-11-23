@@ -1,17 +1,19 @@
-# yabai (macOS 27 fork)
+# yabai (SeniorMars fork)
 
-A maintained fork of [yabai](https://github.com/asmvik/yabai) that works on macOS 27: instant space switching with SIP on or off, signed and notarized builds.
+A fork of [yabai](https://github.com/asmvik/yabai) that works on macOS 27, built on top of the macOS 27 work in [Christian-SC26/yabai](https://github.com/Christian-SC26/yabai). It tracks both: `upstream` (asmvik) for official fixes and `christian` for macOS 27 fixes, plus changes of its own.
 
-[![Latest release](https://img.shields.io/github/v/release/Christian-SC26/yabai?color=green)](https://github.com/Christian-SC26/yabai/releases)
-[![License: MIT](https://img.shields.io/github/license/Christian-SC26/yabai.svg?color=green)](LICENSE.txt)
+[![License: MIT](https://img.shields.io/github/license/SeniorMars/yabai.svg?color=green)](LICENSE.txt)
 
 yabai is a tiling window manager for macOS. It arranges windows with binary space partitioning and lets you control windows, spaces and displays from the command line. Bind those commands to keys with [skhd](https://github.com/asmvik/skhd) or a similar tool.
 
 <img align="right" width="40%" src="assets/screenshot.png" alt="Two code editor windows tiled side by side by yabai, with a floating terminal window on top">
 
-**Status:** maintained, with 16 releases between September 22 and October 30, 2026. Commands and config format match upstream. I test fixes on macOS 27.2.
+Commands and config format match upstream.
 
 ## What's different from upstream
+
+The features below come from Christian-SC26/yabai (v7.3.5); issue links point at that repository.
+
 
 - **Scripting addition on macOS 27.0–27.2.** `sudo yabai --load-sa` works on macOS 27. On 27.2, where Apple removed the Dock function for moving spaces, `space --move`, `--swap` and `--display` move spaces through the WindowServer instead.
 - **Space switching with SIP enabled.** `yabai -m space --focus` works without the scripting addition on macOS 27. Jumps across several spaces land on the right space (7.1.37). The swipe direction follows your natural scrolling setting, or set it with `space_gesture_natural_scrolling`.
@@ -20,48 +22,23 @@ yabai is a tiling window manager for macOS. It arranges windows with binary spac
 - **Native macOS tabs in one tile (7.3.0).** With `window_native_tabs on`, the tabs of Terminal, Finder, Ghostty and other apps with native tabs share one tile, so opening, switching and closing tabs no longer changes the layout ([#9](https://github.com/Christian-SC26/yabai/issues/9)).
 - **Mouse.** BSP splits resize live while you drag (`mouse_bsp_live_resize`). The mouse event tap runs on its own thread, so clicks are not dropped while an app blocks the Accessibility API.
 - **Sessions and layouts.** `yabai -m space --save-session`, `--load-session`, `--save-layout` and `--load-layout` save and restore spaces and window trees.
-- **Signed and notarized releases.** Each release binary carries a Developer ID signature and Apple notarization.
+- **Mission Control detection on macOS 27.** Upstream's space-based detection ([asmvik/yabai#2851](https://github.com/asmvik/yabai/issues/2851)) runs next to the fork's polling detection; whichever sees Mission Control first wins, and the exit is handled once.
 
 Full list with issue links: [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
-With Homebrew:
+Build from source (needs Xcode command line tools):
 
 ```sh
-brew install christian-sc26/formulae/yabai
-yabai --start-service
+git clone https://github.com/SeniorMars/yabai.git
+cd yabai
+make install          # universal binary at ./bin/yabai
 ```
 
-macOS asks for Accessibility access on first launch. Grant it in System Settings → Privacy & Security → Accessibility, then run `yabai --restart-service`.
+Copy `bin/yabai` somewhere on your `PATH`, then `yabai --start-service`. macOS asks for Accessibility access on first launch. Grant it in System Settings → Privacy & Security → Accessibility, then run `yabai --restart-service`. Every rebuild is a new binary to macOS, so you have to grant Accessibility access again unless the binary is signed with a stable certificate (`make sign SIGN_IDENTITY="<name>"`).
 
-Use the full name `christian-sc26/formulae/yabai` in every brew command. If the upstream tap `asmvik/formulae` is also installed, `brew upgrade yabai` stops with "Formulae found in multiple taps".
-
-To upgrade:
-
-```sh
-brew upgrade christian-sc26/formulae/yabai
-yabai --restart-service
-```
-
-Each upgrade installs the binary under a new versioned path. macOS treats it as a new program, so you have to grant Accessibility access again.
-
-### Switching from upstream yabai
-
-```sh
-yabai --stop-service
-brew uninstall yabai
-brew install christian-sc26/formulae/yabai
-yabai --start-service
-```
-
-### Without Homebrew
-
-Universal binaries (Apple Silicon and Intel) are on the [releases page](https://github.com/Christian-SC26/yabai/releases). The install script downloads the current release and checks its SHA-256:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/Christian-SC26/yabai/master/scripts/install.sh | sh
-```
+Run the test suite with `make -C tests`.
 
 ### Scripting addition (optional)
 
