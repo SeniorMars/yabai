@@ -243,6 +243,13 @@ Specify where new managed windows will be inserted.
 Windows will keep their zoom\-state through layout changes.
 .RE
 .sp
+\fBwindow_native_tabs\fP [\fI<BOOL_SEL>\fP]
+.RS 4
+Keep the native macOS tabs of an application (Terminal, Finder, Ghostty) in a single tile. Disabled by default.
+.br
+Only the selected tab takes part in the layout, so opening, switching and closing tabs leaves it alone. A tab dragged out of the tab bar becomes its own tile, and a tab dragged into another window joins that group.
+.RE
+.sp
 \fBskip_window_focus_animation\fP [\fI<BOOL_SEL>\fP]
 .RS 4
 Bypass macOS space animation when an application or window on an inactive space is focused.
@@ -337,6 +344,11 @@ Action performed when pressing \fImouse_modifier\fP + \fIbutton2\fP.
 \fBmouse_drop_action\fP [\fIswap|stack\fP]
 .RS 4
 Action performed when a bsp\-managed window is dropped in the center of some other bsp\-managed window.
+.RE
+.sp
+\fBmouse_bsp_live_resize\fP [\fIon|off\fP]
+.RS 4
+Specify whether resizing a tiled BSP window with the mouse adjusts sibling window borders in real time (\fIon\fP) or only upon mouse release (\fIoff\fP, classic yabai behavior). Default: \fIon\fP.
 .RE
 .SS "Space Settings"
 .sp
@@ -529,6 +541,52 @@ Set the layout of the selected space.
 Label the selected space, allowing that label to be used as an alias in commands that take a \f(CRSPACE_SEL\fP parameter.
 .br
 If the command is called without an argument it will try to remove a previously assigned label.
+.RE
+.sp
+\fB\-\-save\-layout\fP [\fI<NAME_OR_PATH>\fP]
+.RS 4
+Save the current BSP tree layout, padding, and gaps of the selected space to a JSON file.
+.br
+If an argument is not provided, saves to \f(CR~/.config/yabai/layouts/space_<INDEX>.json\fP.
+.br
+If a relative name without slash is provided, saves to \f(CR~/.config/yabai/layouts/<NAME>.json\fP.
+.RE
+.sp
+\fB\-\-load\-layout\fP [\fI<NAME_OR_PATH>\fP]
+.RS 4
+Restore a previously saved BSP layout onto the selected space.
+.br
+Matches managed windows to layout slots by application name and reconstructs the split tree, padding, and gaps.
+.br
+If an argument is not provided, loads from \f(CR~/.config/yabai/layouts/space_<INDEX>.json\fP.
+.RE
+.sp
+\fB\-\-dump\-layout\fP
+.RS 4
+Print the current BSP tree layout, padding, and gaps of the selected space as JSON to stdout.
+.RE
+.sp
+\fB\-\-save\-session\fP [\fI<NAME_OR_PATH>\fP]
+.RS 4
+Save the complete workspace session across all displays and spaces (layouts, paddings, gaps, and open applications) to a JSON file.
+.br
+If an argument is not provided, saves to \f(CR~/.config/yabai/layouts/session.json\fP.
+.br
+If a relative name without slash is provided, saves to \f(CR~/.config/yabai/layouts/<NAME>.json\fP.
+.RE
+.sp
+\fB\-\-load\-session\fP [\fI<NAME_OR_PATH>\fP]
+.RS 4
+Restore a full workspace session across all displays and spaces from a JSON file.
+.br
+Automatically migrates open application windows to their saved spaces, restores space layout types (\fIbsp\fP, \fIstack\fP, \fIfloat\fP), reconstructs BSP trees, and reapplies paddings and gaps.
+.br
+If an argument is not provided, loads from \f(CR~/.config/yabai/layouts/session.json\fP.
+.RE
+.sp
+\fB\-\-dump\-session\fP
+.RS 4
+Print the complete workspace session across all displays and spaces as JSON to stdout.
 .RE
 .SS "Window"
 .SS "General Syntax"
@@ -962,6 +1020,11 @@ System Integrity Protection must be partially disabled.
 \fBmouse_follows_focus=\fI<BOOL_SEL>\fP\fP
 .RS 4
 When focusing the window, put the mouse at its center. Overrides the global \fBmouse_follows_focus\fP setting.
+.RE
+.sp
+\fBffm=\fI<BOOL_SEL>\fP\fP | \fBfocus_follows_mouse=\fI<BOOL_SEL>\fP\fP
+.RS 4
+Override the global \fBfocus_follows_mouse\fP setting for matching windows. Set to \fIoff\fP to prevent focus from jumping to or from the window when the mouse passes over it.
 .RE
 .sp
 \fBsub\-layer=\fI<LAYER>\fP\fP

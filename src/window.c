@@ -784,6 +784,39 @@ bool window_can_move(struct window *window)
     return window_check_flag(window, WINDOW_MOVABLE);
 }
 
+int window_ax_tab_count(struct window *window)
+{
+    CFArrayRef children = NULL;
+    AXUIElementCopyAttributeValue(window->ref, kAXChildrenAttribute, (CFTypeRef *) &children);
+    if (!children) return 0;
+
+    int result = 0;
+    int child_count = CFArrayGetCount(children);
+
+    for (int i = 0; i < child_count; ++i) {
+        AXUIElementRef child = CFArrayGetValueAtIndex(children, i);
+
+        CFTypeRef role = NULL;
+        AXUIElementCopyAttributeValue(child, kAXRoleAttribute, &role);
+        if (!role) continue;
+
+        bool is_tab_group = CFEqual(role, CFSTR("AXTabGroup"));
+        CFRelease(role);
+        if (!is_tab_group) continue;
+
+        CFArrayRef tabs = NULL;
+        AXUIElementCopyAttributeValue(child, CFSTR("AXTabs"), (CFTypeRef *) &tabs);
+        if (tabs) {
+            result = CFArrayGetCount(tabs);
+            CFRelease(tabs);
+        }
+        break;
+    }
+
+    CFRelease(children);
+    return result;
+}
+
 bool window_ax_can_resize(struct window *window)
 {
     Boolean result;
@@ -900,7 +933,7 @@ int window_level(uint32_t wid)
 {
     int level = 0;
 
-    if (workspace_is_macos_ventura() || workspace_is_macos_sonoma() || workspace_is_macos_sequoia() || workspace_is_macos_tahoe() || workspace_is_macos_goldengate()) {
+    if (workspace_is_macos_ventura() || workspace_is_macos_sonoma() || workspace_is_macos_sequoia() || (workspace_is_macos_tahoe() || workspace_is_macos_goldengate())) {
         CFArrayRef window_ref = cfarray_of_cfnumbers(&wid, sizeof(uint32_t), 1, kCFNumberSInt32Type);
 
         CFTypeRef query = SLSWindowQueryWindows(g_connection, window_ref, 1);
@@ -1139,6 +1172,6 @@ void window_destroy(struct window *window)
     if (window->role) CFRelease(window->role);
     if (window->subrole) CFRelease(window->subrole);
     if (window->title) CFRelease(window->title);
-    CFRelease(window->ref);
+    if (window->ref) CFRelease(window->ref);
     free(window);
 }

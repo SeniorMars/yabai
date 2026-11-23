@@ -175,10 +175,19 @@ Global Settings
 *window_zoom_persist* ['<BOOL_SEL>']::
     Windows will keep their zoom-state through layout changes.
 
+*window_native_tabs* ['<BOOL_SEL>']::
+    Keep the native macOS tabs of an application (Terminal, Finder, Ghostty) in a single tile. Disabled by default. +
+    Only the selected tab takes part in the layout, so opening, switching and closing tabs leaves it alone. A tab dragged out of the tab bar becomes its own tile, and a tab dragged into another window joins that group.
+
 *skip_window_focus_animation* ['<BOOL_SEL>']::
     Bypass macOS space animation when an application or window on an inactive space is focused. +
     You should only enable this if you do NOT use the scripting addition. +
     The scripting addition implements the same functionality in a more robust way.
+
+*space_gesture_natural_scrolling* ['auto|on|off']::
+    Specify the trackpad swipe scroll direction when synthesizing space switching gestures without the scripting-addition. +
+    When set to 'auto', yabai automatically detects whether macOS Natural Scrolling is enabled in system preferences. +
+    When set to 'off', swipe velocity direction is inverted to match classic non-natural scrolling.
 
 *window_shadow* ['<BOOL_SEL>|float']::
     Draw shadow for windows. +
@@ -228,6 +237,10 @@ Global Settings
 
 *mouse_drop_action* ['swap|stack']::
     Action performed when a bsp-managed window is dropped in the center of some other bsp-managed window.
+
+*mouse_bsp_live_resize* ['on|off']::
+    Specify whether resizing a tiled BSP window with the mouse adjusts sibling window borders in real time ('on') or only upon mouse release ('off', classic yabai behavior). +
+    Default: 'on'.
 
 Space Settings
 ^^^^^^^^^^^^^^
@@ -357,6 +370,32 @@ COMMAND
 *--label* ['<LABEL>']::
     Label the selected space, allowing that label to be used as an alias in commands that take a `SPACE_SEL` parameter. +
     If the command is called without an argument it will try to remove a previously assigned label.
+
+*--save-layout* ['<NAME_OR_PATH>']::
+    Save the current BSP tree layout, padding, and gaps of the selected space to a JSON file. +
+    If an argument is not provided, saves to `~/.config/yabai/layouts/space_<INDEX>.json`. +
+    If a relative name without slash is provided (e.g. `work`), saves to `~/.config/yabai/layouts/<NAME>.json`.
+
+*--load-layout* ['<NAME_OR_PATH>']::
+    Restore a previously saved BSP layout onto the selected space. +
+    Matches managed windows to layout slots by application name and reconstructs the split tree, padding, and gaps. +
+    If an argument is not provided, loads from `~/.config/yabai/layouts/space_<INDEX>.json`.
+
+*--dump-layout*::
+    Print the current BSP tree layout, padding, and gaps of the selected space as JSON to stdout.
+
+*--save-session* ['<NAME_OR_PATH>']::
+    Save the complete workspace session across all displays and spaces (layouts, paddings, gaps, and open applications) to a JSON file. +
+    If an argument is not provided, saves to `~/.config/yabai/layouts/session.json`. +
+    If a relative name without slash is provided (e.g. `work`), saves to `~/.config/yabai/layouts/<NAME>.json`.
+
+*--load-session* ['<NAME_OR_PATH>']::
+    Restore a full workspace session across all displays and spaces from a JSON file. +
+    Automatically migrates open application windows to their saved spaces, restores space layout types (`bsp`, `stack`, `float`), reconstructs BSP trees, and reapplies paddings and gaps. +
+    If an argument is not provided, loads from `~/.config/yabai/layouts/session.json`.
+
+*--dump-session*::
+    Print the complete workspace session across all displays and spaces as JSON to stdout.
 
 Window
 ~~~~~~
@@ -669,6 +708,10 @@ ARGUMENT
 
 *mouse_follows_focus='<BOOL_SEL>'*::
     When focusing the window, put the mouse at its center. Overrides the global *mouse_follows_focus* setting.
+
+*ffm='<BOOL_SEL>'* | *focus_follows_mouse='<BOOL_SEL>'*::
+    Override the global *focus_follows_mouse* setting for matching windows. +
+    Set to 'off' to prevent focus from jumping to or from the window when the mouse passes over it.
 
 *sub-layer='<LAYER>'*::
     Window is ordered within the given stacking sub-layer. +

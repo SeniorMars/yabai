@@ -28,6 +28,7 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_WINDOW_PLACEMENT      "window_placement"
 #define COMMAND_CONFIG_WINDOW_INSERT_POINT   "window_insertion_point"
 #define COMMAND_CONFIG_WINDOW_ZOOM_PERSIST   "window_zoom_persist"
+#define COMMAND_CONFIG_WINDOW_NATIVE_TABS    "window_native_tabs"
 #define COMMAND_CONFIG_OPACITY               "window_opacity"
 #define COMMAND_CONFIG_OPACITY_DURATION      "window_opacity_duration"
 #define COMMAND_CONFIG_ANIMATION_DURATION    "window_animation_duration"
@@ -50,10 +51,15 @@ extern bool g_verbose;
 #define COMMAND_CONFIG_MOUSE_ACTION1         "mouse_action1"
 #define COMMAND_CONFIG_MOUSE_ACTION2         "mouse_action2"
 #define COMMAND_CONFIG_MOUSE_DROP_ACTION     "mouse_drop_action"
+#define COMMAND_CONFIG_MOUSE_BSP_LIVE_RESIZE "mouse_bsp_live_resize"
+#define COMMAND_CONFIG_MOUSE_LIVE_RESIZE     "mouse_live_resize"
 #define COMMAND_CONFIG_EXTERNAL_BAR          "external_bar"
 #define COMMAND_CONFIG_SKIP_SPACE_ANIMATION  "skip_window_focus_animation"
+#define COMMAND_CONFIG_SPACE_GESTURE_NATURAL_SCROLLING "space_gesture_natural_scrolling"
 
 #define SELECTOR_CONFIG_SPACE                "--space"
+
+#define ARGUMENT_CONFIG_NATURAL_SCROLLING_AUTO "auto"
 
 #define ARGUMENT_CONFIG_FFM_AUTOFOCUS         "autofocus"
 #define ARGUMENT_CONFIG_FFM_AUTORAISE         "autoraise"
@@ -110,8 +116,14 @@ extern bool g_verbose;
 #define COMMAND_SPACE_PADDING  "--padding"
 #define COMMAND_SPACE_GAP      "--gap"
 #define COMMAND_SPACE_TOGGLE   "--toggle"
-#define COMMAND_SPACE_LAYOUT   "--layout"
-#define COMMAND_SPACE_LABEL    "--label"
+#define COMMAND_SPACE_LAYOUT       "--layout"
+#define COMMAND_SPACE_LABEL        "--label"
+#define COMMAND_SPACE_SAVE_LAYOUT   "--save-layout"
+#define COMMAND_SPACE_LOAD_LAYOUT   "--load-layout"
+#define COMMAND_SPACE_DUMP_LAYOUT   "--dump-layout"
+#define COMMAND_SPACE_SAVE_SESSION  "--save-session"
+#define COMMAND_SPACE_LOAD_SESSION  "--load-session"
+#define COMMAND_SPACE_DUMP_SESSION  "--dump-session"
 
 #define ARGUMENT_SPACE_ROTATE_90    "90"
 #define ARGUMENT_SPACE_ROTATE_180   "180"
@@ -206,6 +218,7 @@ extern bool g_verbose;
 #define ARGUMENT_RULE_KEY_MANAGE     "manage"
 #define ARGUMENT_RULE_KEY_STICKY     "sticky"
 #define ARGUMENT_RULE_KEY_MFF        "mouse_follows_focus"
+#define ARGUMENT_RULE_KEY_FFM        "focus_follows_mouse"
 #define ARGUMENT_RULE_KEY_SUB_LAYER  "sub-layer"
 #define ARGUMENT_RULE_KEY_FULLSCR    "native-fullscreen"
 #define ARGUMENT_RULE_KEY_GRID       "grid"
@@ -1263,6 +1276,21 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
+        } else if (token_equals(command, COMMAND_CONFIG_WINDOW_NATIVE_TABS)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_window_manager.window_native_tabs]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_window_manager.window_native_tabs = false;
+                window_manager_release_tab_members(&g_window_manager);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                if (!g_window_manager.window_native_tabs) {
+                    g_window_manager.window_native_tabs = true;
+                    window_manager_add_existing_tabs(&g_space_manager, &g_window_manager);
+                }
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
         } else if (token_equals(command, COMMAND_CONFIG_SKIP_SPACE_ANIMATION)) {
             struct token value = get_token(&message);
             if (!token_is_valid(value)) {
@@ -1271,6 +1299,19 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 g_space_manager.skip_window_focus_animation = false;
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
                 g_space_manager.skip_window_focus_animation = true;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_SPACE_GESTURE_NATURAL_SCROLLING)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", space_gesture_natural_scrolling_str[g_space_manager.gesture_natural_scrolling]);
+            } else if (token_equals(value, ARGUMENT_CONFIG_NATURAL_SCROLLING_AUTO)) {
+                g_space_manager.gesture_natural_scrolling = SPACE_GESTURE_NATURAL_SCROLL_AUTO;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_space_manager.gesture_natural_scrolling = SPACE_GESTURE_NATURAL_SCROLL_ON;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_space_manager.gesture_natural_scrolling = SPACE_GESTURE_NATURAL_SCROLL_OFF;
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
@@ -1332,11 +1373,17 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
             if (!token_is_valid(value)) {
                 fprintf(rsp, "%s\n", purify_mode_str[g_window_manager.purify_mode]);
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
-                window_manager_set_purify_mode(&g_window_manager, PURIFY_ALWAYS);
+                if (!window_manager_set_purify_mode(&g_window_manager, PURIFY_ALWAYS)) {
+                    daemon_fail(rsp, "could not change shadow of every window due to an error with the scripting-addition.\n");
+                }
             } else if (token_equals(value, ARGUMENT_CONFIG_SHADOW_FLT)) {
-                window_manager_set_purify_mode(&g_window_manager, PURIFY_MANAGED);
+                if (!window_manager_set_purify_mode(&g_window_manager, PURIFY_MANAGED)) {
+                    daemon_fail(rsp, "could not change shadow of every window due to an error with the scripting-addition.\n");
+                }
             } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
-                window_manager_set_purify_mode(&g_window_manager, PURIFY_DISABLED);
+                if (!window_manager_set_purify_mode(&g_window_manager, PURIFY_DISABLED)) {
+                    daemon_fail(rsp, "could not change shadow of every window due to an error with the scripting-addition.\n");
+                }
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
@@ -1662,6 +1709,17 @@ static void handle_domain_config(FILE *rsp, struct token domain, char *message)
                 g_mouse_state.drop_action = MOUSE_MODE_SWAP;
             } else if (token_equals(value, ARGUMENT_CONFIG_MOUSE_ACTION_STACK)) {
                 g_mouse_state.drop_action = MOUSE_MODE_STACK;
+            } else {
+                daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
+            }
+        } else if (token_equals(command, COMMAND_CONFIG_MOUSE_BSP_LIVE_RESIZE) || token_equals(command, COMMAND_CONFIG_MOUSE_LIVE_RESIZE)) {
+            struct token value = get_token(&message);
+            if (!token_is_valid(value)) {
+                fprintf(rsp, "%s\n", bool_str[g_mouse_state.bsp_live_resize]);
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                g_mouse_state.bsp_live_resize = true;
+            } else if (token_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                g_mouse_state.bsp_live_resize = false;
             } else {
                 daemon_fail(rsp, "unknown value '%.*s' given to command '%.*s' for domain '%.*s'\n", value.length, value.text, command.length, command.text, domain.length, domain.text);
             }
@@ -2038,6 +2096,71 @@ static void handle_domain_space(FILE *rsp, struct token domain, char *message)
                     }
                 }
             }
+        } else if (token_equals(command, COMMAND_SPACE_SAVE_SESSION) || token_equals(command, "--save-all")) {
+            struct token value = get_token(&message);
+            char path[MAXLEN] = {0};
+            char err[512] = {0};
+            char *name_or_path = token_is_valid(value) ? value.text : NULL;
+            if (!layout_store_save_session(name_or_path, path, sizeof(path), err, sizeof(err))) {
+                daemon_fail(rsp, "yabai: %s\n", err);
+            }
+        } else if (token_equals(command, COMMAND_SPACE_LOAD_SESSION) || token_equals(command, "--load-all") || token_equals(command, "--restore-session") || token_equals(command, "--restore-all")) {
+            struct token value = get_token(&message);
+            char path[MAXLEN] = {0};
+            char err[512] = {0};
+            char *name_or_path = token_is_valid(value) ? value.text : NULL;
+            if (!layout_store_restore_session(name_or_path, path, sizeof(path), err, sizeof(err))) {
+                daemon_fail(rsp, "yabai: %s\n", err);
+            }
+        } else if (token_equals(command, COMMAND_SPACE_DUMP_SESSION) || token_equals(command, "--dump-all")) {
+            char err[512] = {0};
+            if (!layout_store_dump_session(rsp, err, sizeof(err))) {
+                daemon_fail(rsp, "yabai: %s\n", err);
+            }
+        } else if (token_equals(command, COMMAND_SPACE_SAVE_LAYOUT) || token_equals(command, "--save")) {
+            struct token value = get_token(&message);
+            char path[MAXLEN] = {0};
+            char err[512] = {0};
+            if (token_is_valid(value) && token_equals(value, "all")) {
+                struct token name_tok = get_token(&message);
+                char *name = token_is_valid(name_tok) ? name_tok.text : NULL;
+                if (!layout_store_save_session(name, path, sizeof(path), err, sizeof(err))) {
+                    daemon_fail(rsp, "yabai: %s\n", err);
+                }
+            } else {
+                char *name_or_path = token_is_valid(value) ? value.text : NULL;
+                if (!layout_store_save(acting_sid, name_or_path, path, sizeof(path), err, sizeof(err))) {
+                    daemon_fail(rsp, "yabai: %s\n", err);
+                }
+            }
+        } else if (token_equals(command, COMMAND_SPACE_LOAD_LAYOUT) || token_equals(command, "--load") || token_equals(command, "--restore-layout") || token_equals(command, "--restore")) {
+            struct token value = get_token(&message);
+            char path[MAXLEN] = {0};
+            char err[512] = {0};
+            if (token_is_valid(value) && token_equals(value, "all")) {
+                struct token name_tok = get_token(&message);
+                char *name = token_is_valid(name_tok) ? name_tok.text : NULL;
+                if (!layout_store_restore_session(name, path, sizeof(path), err, sizeof(err))) {
+                    daemon_fail(rsp, "yabai: %s\n", err);
+                }
+            } else {
+                char *name_or_path = token_is_valid(value) ? value.text : NULL;
+                if (!layout_store_restore(acting_sid, name_or_path, path, sizeof(path), err, sizeof(err))) {
+                    daemon_fail(rsp, "yabai: %s\n", err);
+                }
+            }
+        } else if (token_equals(command, COMMAND_SPACE_DUMP_LAYOUT) || token_equals(command, "--dump")) {
+            struct token value = get_token(&message);
+            char err[512] = {0};
+            if (token_is_valid(value) && token_equals(value, "all")) {
+                if (!layout_store_dump_session(rsp, err, sizeof(err))) {
+                    daemon_fail(rsp, "yabai: %s\n", err);
+                }
+            } else {
+                if (!layout_store_dump(acting_sid, rsp, err, sizeof(err))) {
+                    daemon_fail(rsp, "yabai: %s\n", err);
+                }
+            }
         } else {
             daemon_fail(rsp, "unknown command '%.*s' for domain '%.*s'\n", command.length, command.text, domain.length, domain.text);
         }
@@ -2283,7 +2406,9 @@ static void handle_domain_window(FILE *rsp, struct token domain, char *message)
                 }
             } else if (token_equals(value, ARGUMENT_WINDOW_TOGGLE_SHADOW)) {
                 if (acting_window) {
-                    window_manager_toggle_window_shadow(acting_window);
+                    if (!window_manager_toggle_window_shadow(acting_window)) {
+                        daemon_fail(rsp, "could not toggle shadow of window with id '%d' due to an error with the scripting-addition.\n", acting_window->id);
+                    }
                 } else {
                     daemon_fail(rsp, "could not locate the window to act on!\n");
                 }
@@ -2743,13 +2868,24 @@ static bool parse_rule(FILE *rsp, char **message, struct rule *rule, struct toke
                 daemon_fail(rsp, "invalid value '%s' for key '%s'\n", value, key);
                 did_parse = false;
             }
-        } else if (string_equals(key, ARGUMENT_RULE_KEY_MFF)) {
+        } else if (string_equals(key, ARGUMENT_RULE_KEY_MFF) || string_equals(key, "mff")) {
             if (exclusion) unsupported_exclusion = key;
 
             if (string_equals(value, ARGUMENT_COMMON_VAL_ON)) {
                 rule->effects.mff = RULE_PROP_ON;
             } else if (string_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
                 rule->effects.mff = RULE_PROP_OFF;
+            } else {
+                daemon_fail(rsp, "invalid value '%s' for key '%s'\n", value, key);
+                did_parse = false;
+            }
+        } else if (string_equals(key, ARGUMENT_RULE_KEY_FFM) || string_equals(key, "ffm")) {
+            if (exclusion) unsupported_exclusion = key;
+
+            if (string_equals(value, ARGUMENT_COMMON_VAL_ON)) {
+                rule->effects.ffm = RULE_PROP_ON;
+            } else if (string_equals(value, ARGUMENT_COMMON_VAL_OFF)) {
+                rule->effects.ffm = RULE_PROP_OFF;
             } else {
                 daemon_fail(rsp, "invalid value '%s' for key '%s'\n", value, key);
                 did_parse = false;
@@ -3005,6 +3141,16 @@ static void *message_loop_run(void *context)
     while (g_message_loop.is_running) {
         int sockfd = accept(g_message_loop.sockfd, NULL, 0);
         if (sockfd == -1) continue;
+
+        //
+        // NOTE: the message is read, and the response written, on the event loop
+        // thread. A client that stops sending or reading would otherwise hold
+        // up all window management until it goes away.
+        //
+
+        struct timeval timeout = { .tv_sec = 1, .tv_usec = 0 };
+        setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        setsockopt(sockfd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 
         event_loop_post(&g_event_loop, DAEMON_MESSAGE, NULL, sockfd);
     }

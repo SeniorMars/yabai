@@ -5,9 +5,228 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [7.3.5] - 2026-11-20
+### Fixed
+- **Silent shadow failures**: `window --toggle shadow` and `config window_shadow` exited 0 and printed nothing when the scripting addition was not loaded in the Dock, so the shadow stayed as it was with no hint why. This happens after `--load-sa` updates an outdated payload: it installs the new files and restarts the Dock, and the payload is only injected by the next `--load-sa`, usually from the `dock_did_restart` signal. Both commands now fail with the same scripting addition error as `--sub-layer` and `--opacity`. `window_shadow` still keeps the chosen mode and applies it once the scripting addition is loaded (found while checking [#12](https://github.com/Christian-SC26/yabai/issues/12))
+- **Focus fight after leaving Mission Control**: after a Mission Control exit that counts as a cancellation, yabai could restore the top window of the previous space while also forcing the previous application back in front of a space where it had no window. Each round reordered windows across spaces, and a child window such as Rex's empty system dialog could be left over another application's native fullscreen animation. yabai now picks only eligible windows as the top window of a space, never a child or system window above its parent, and lets the front switch through when the activating application owns that window
+
+### Added
+- **Debug reports for lost windows**: with `debug_output on`, yabai logs every window an application lists but yabai does not track, checked on startup, space change, front switch and window destroy, and every window drawn on screen while none of its spaces is visible, checked on every space change. Each window is logged once, so the log marks when the problem starts
+
+## [7.3.4] - 2026-11-16
+### Fixed
+- **Moving windows to hidden spaces on macOS 27**: `window --space` exited 0 but left the window where it was when the target space was not visible, and moving it back to the visible space failed the same way. yabai used the bridged WindowServer operation whenever macOS offered it, and on macOS 27.2 that operation does nothing for hidden spaces. With the scripting addition loaded, yabai now asks the Dock to move the window first, on macOS 15 and later and on recent 12 to 14 point releases, and falls back to the previous ways when the scripting addition is not loaded, so nothing changes with SIP enabled ([#10](https://github.com/Christian-SC26/yabai/issues/10), [#11](https://github.com/Christian-SC26/yabai/pull/11) by @aiguofer)
+- **Short messages to the Dock**: the scripting addition read the fields of its fixed-size messages (spaces, window moves, opacity, layer, sticky, shadow, focus, scale, order and moving to a space) without checking how many bytes arrived. A short message made it act on bytes left over from an earlier one. Such messages are now dropped. The scripting addition is now 2.1.39, so run `sudo yabai --load-sa` once after upgrading
+- **Installing the service without `~/Library/LaunchAgents`**: `--install-service` and `--start-service` created only the last directory of the plist path, and failed when a parent directory was missing. They now create every missing directory
+
+## [7.3.3] - 2026-11-11
+### Fixed
+- **Switching to an application running under a debugger**: An application launched from Xcode could not be reached with `cmd + tab` or the Dock while its windows were on another space. yabai ignores such processes so that one stopped at a breakpoint cannot block it, and their activations were dropped too. yabai now follows them to their space through WindowServer, still without sending them any accessibility request
+- **Stacks past 32 windows**: yabai keeps the windows of a stack in one layout node with room for 32 of them. `window --stack` and dropping a window onto a stack with the mouse refused a window past that limit, but two other ways into a stack never checked it:
+  - a window that appeared on a space with `layout stack` (opened, deminimized, moved there from another space or unfloated). Such a space is a single node, so the limit is 32 windows per space
+  - a window opened after `window --insert stack` on a BSP space, when the stack it was meant for was already full
+
+  The 33rd window was written past the end of the node's window list, over the window order, the window count, the split ratio and the insert feedback state of that node. The layout went wrong from then on, and yabai could crash. Now a window past the limit of a stack layout stays out of the layout where it is, like a window on a space with `layout float`, and a window meant for a full stack on a BSP space gets a tile of its own next to the stack. Found by the new benchmarks in `bench/`, which crashed on a stack of 64 windows
+- **Full stacks with `window --stack` and mouse drops**: Both refused a window one place early, at 31 windows. And when the stack really was full, `window --stack` had already taken the window out of its tile, so it was left out of the layout. A stack now takes up to 32 windows, and a full one leaves the window where it was. A window yabai could not tile is no longer counted as managed either
+- **Insert feedback in stacks**: The insert feedback of a stack was tied to the window that was in front when it was shown. Focusing, swapping or stacking another window in front, or removing the front one, left it ordered against the wrong window or pointing at a node that no longer existed, which could crash yabai. Ending a drag on an error path also left the drag feedback on screen. The feedback now follows the front window of its stack and is always cleaned up
+- **Rule order after removing a rule**: `rule --remove` and expired one-shot rules moved the last rule into the gap. Rules are applied in the order they were added, so this could change which rule won. Removing a rule now keeps the order of the others
+- **Clients that stop talking to the daemon**: A `yabai -m` client that connected and then stopped sending or reading held up all window management until it went away. Messages with a zero, negative or huge length were trusted too. The daemon now gives a client one second and refuses lengths outside 2 bytes to 1 MB
+- **Bursts of events**: Under a long burst of events the event queue could wrap around and overwrite events that had not been handled yet. It now waits for room, and the mouse and event loop threads drop the event instead, since they cannot wait without deadlocking
+- **Layout of a display that comes back**: When a display came back, the fresh empty view macOS triggered for one of its new spaces could take the place of the view that held the layout. The view with the layout now wins
+- **Long window lists sent to the Dock**: Lists of window ids for animations, ordering and moving windows between spaces were packed into one fixed 4 KB message and ran past it with about a thousand windows. They are now sent in several messages, and the Dock reads a list only as far as the bytes it received. The scripting addition is now 2.1.38, so run `sudo yabai --load-sa` once after upgrading
+- **Previous and next space**: `space --focus prev` and `next` now read space ids the same way as the rest of the macOS 27 code. An unknown space gives an error instead of jumping to the last space, and `space --move` to a missing space reports it
+- **Layout and session files with wrong value types**: A string where a number was expected, or the other way round, raised an Objective-C exception and stopped the daemon. Such values are now skipped, and a tree that cannot be rebuilt puts its windows back the usual way
+- **Smaller crash fixes and leaks**: yabai now handles a display without a uuid, short WindowServer notifications, a full signal buffer, two mouse buttons pressed while a click is held, more than 512 animated windows reported to JankyBorders, deep layout trees and stacks with many windows without crashing. Leaks of accessibility elements and of rule scratchpad names are fixed
+
+## [7.3.2] - 2026-11-05
+### Fixed
+- **Switching to an application with native tabs**: With `window_native_tabs on`, activating an application from the Dock or with a hotkey could take several tries to reach its space. A hidden tab keeps reporting the space it was last shown on after its group moves to another space, so yabai thought the application already had a window on screen and stayed put. Hidden tabs no longer count when yabai decides where an application is
+
+## [7.3.1] - 2026-11-04
+### Fixed
+- **Native Tab Opacity ([#9](https://github.com/Christian-SC26/yabai/issues/9))**:
+  - With `window_opacity on`, a tab opened with `cmd + t` kept `normal_window_opacity` although it had focus. It now gets `active_window_opacity` right away
+  - Switching tabs no longer flashes the selected tab at `normal_window_opacity` for a moment. The tab being hidden was dimmed while still on screen and came back that way when it was selected again
+  - After `window_opacity off`, the other tabs of a group stayed dimmed and showed up that way when selected. A tab now gets the opacity it should have when it is shown
+
+## [7.3.0] - 2026-11-03
+### Added
+- **Native macOS Tabs in a Single Tile (`window_native_tabs`)**:
+  - With `yabai -m config window_native_tabs on`, the tabs of an application such as Terminal, Finder or Ghostty share one tile, so opening, switching and closing tabs no longer changes the layout. The setting is off by default
+  - Only the selected tab sits in the layout. yabai follows tab switches through WindowServer events (`1325`, `1326`, `815`) and `AXFocusedTabChanged` instead of guessing from window frames, so holding `cmd + t`, `Merge All Windows` and dragging a tab between windows keep the layout intact
+  - A tab dragged out of the tab bar becomes its own tile, and the tabs that exist when the setting is enabled are picked up right away
+  - `--warp`, `--swap`, `--stack` and `zoom-fullscreen` act on the group, and a floating group stays floating when tabs are switched, opened or closed
+  - Based on the work of @jpatrolla in asmvik/yabai#68 ([#9](https://github.com/Christian-SC26/yabai/issues/9))
+
+### Fixed
+- **Keyboard Focus After Leaving Mission Control**:
+  - Leaving Mission Control any other way than with escape, such as with a gesture, left the application in front without a key window, so the keyboard reached nothing until the next click. The restored window is now made the key window
+
+## [7.2.1] - 2026-11-02
+### Fixed
+- **Tiled Window Staying Resized After a Mouse Resize**:
+  - Releasing a mouse resize skipped the BSP adjustment when the cursor stopped before the button came up. A window resized from an edge with no split stayed outside its tile, and with `mouse_bsp_live_resize off` the split was not updated. Both now apply on release, and a stationary click still changes nothing
+  - With `mouse_bsp_live_resize on`, a drag that had already moved a split could stretch the window along the axis with no split, and it stayed that way after release. Those steps are now ignored
+
+## [7.2.0] - 2026-10-30
+### Added
+- **Swipe Down in Mission Control Selects the Window Under the Cursor (macOS 27)**:
+  - Leaving Mission Control with a swipe down now switches to the window under the cursor, on the current space or another one, the same way a click does. Escape, or a swipe with the cursor over empty space, still returns to the window Mission Control was opened from
+  - yabai finds the window through the accessibility elements that WindowManager exposes for each Mission Control thumbnail. A window on another space is only selected if you moved the cursor, so a space macOS showed by itself is never selected by accident
+
+### Fixed
+- **Mission Control Jumping to Another Space When Opened (macOS 27.2)**:
+  - When Mission Control opens, macOS 27.2 activates an app on another space by itself and Mission Control shows that space ([#7](https://github.com/Christian-SC26/yabai/issues/7)). yabai now puts the app you opened Mission Control from back in front right away, so Mission Control stays on your space and cancelling no longer flashes the other one
+- **Mission Control Noticed Late After a Swipe**:
+  - yabai checks for Mission Control right after a vertical swipe, instead of waiting for the next window or app event
+
+## [7.1.40] - 2026-10-30
+### Fixed
+- **App Hotkeys Ignored After Cancelling Mission Control**:
+  - On macOS 27 the Dock does not always report that Mission Control closed (e.g. cancelled with escape). yabai kept treating app activations as happening inside Mission Control, so app hotkeys only moved menu bar focus for up to ~10 seconds, and the first one was overridden by the late return to the original space. yabai now notices the exit within ~0.3s and returns right away
+- **Clicking a Window in Mission Control**:
+  - Clicking a window on the current space no longer restores focus to the previously focused window
+  - After clicking a window on another space, cancelling the next Mission Control no longer bounces between two spaces
+
+### Known issues
+- **macOS 27.2 activates an app on another space when Mission Control opens**:
+  - Opening Mission Control activates an app from another space (on our machine, the one on the last space) and switches the preview to its space. This also happens with yabai stopped. yabai returns to the original space when Mission Control is cancelled, so the other space shows briefly. Details and how to report it to Apple: [#7](https://github.com/Christian-SC26/yabai/issues/7)
+
+## [7.1.39] - 2026-10-29
+### Added
+- **`space --move`, `--swap` and `--display` on macOS 27.2**:
+  - macOS 27.2 removed the Dock function that the scripting addition called to move a space. The scripting addition (2.1.37) now moves spaces through the WindowServer with `SLSMoveManagedSpaceToDisplayIndex`, the call the Dock itself uses when it adds a space. The Dock keeps its own space list in sync, so Mission Control shows the new order. Tested on one and two displays, including moving the active space
+- **Release check for the scripting-addition version**:
+  - `scripts/check-osax-version.sh` fails when `src/osax` changed since the last tag but `OSAX_VERSION` did not. It runs first in `scripts/release.sh` and in CI for changes to `src/osax`
+
+## [7.1.38] - 2026-10-29
+### Fixed
+- **Scripting Addition Not Updating (macOS 27.2 payload never installed)**:
+  - Bumped the scripting-addition version to 2.1.36. The payload changed in 7.1.29 and 7.1.31 without a version bump, so `sudo yabai --load-sa` kept the payload from 7.1.27 installed. On macOS 27.2 that payload matched `moveSpace` and the desktop picture manager with macOS 27.0/27.1 patterns, although those Dock functions no longer exist in 27.2
+- **`space --move` Reporting Success on macOS 27.2**:
+  - yabai now checks the capabilities reported by the scripting addition before moving a space, and returns an error when the Dock functions it needs are missing, instead of exiting with status 0 and doing nothing
+- **Possible Hang in `window --toggle native-fullscreen`**:
+  - The wait for the window's space to become active is now limited to 3 seconds instead of looping indefinitely on the event loop thread
+
+## [7.1.37] - 2026-10-29
+### Fixed
+- **Multi-Space Jumps Without the Scripting Addition (SIP enabled) on macOS 27**:
+  - Jumping across several spaces with `yabai -m space --focus` (e.g. 4 -> 1) could stop one space short, because the 25ms pause between synthesized swipes let the Dock drop a step. Steps are now posted back to back, and the ended phase uses the same 9999 velocity as InstantSpaceSwitcher ([asmvik#2822](https://github.com/asmvik/yabai/issues/2822))
+
+## [7.1.36] - 2026-10-29
+### Fixed
+- **App Activation Not Switching to the App's Space**:
+  - After `yabai -m space --focus` (scripting addition), the previous front process stayed active although none of its windows were visible, so re-activating it (e.g. via an app hotkey) produced no front-switched event and no space switch. `SPACE_CHANGED` now hands focus to the top window of the new space, or to Finder when the space is empty
+- **Bouncing Away From Empty Spaces**:
+  - Focusing an empty space made the system activate the next application in its activation order, and `skip_window_focus_animation` followed it to that application's space. The automatic space switch is now suppressed for 400ms after focusing an empty space
+
+## [7.1.35] - 2026-10-29
+### Added
+- **Non-Natural Scrolling Space Switching (`space_gesture_natural_scrolling`)**:
+  - Automatically detect macOS natural scrolling system preference (`com.apple.swipescrolldirection`) when synthesizing Dock space gestures, inverting gesture swipe velocity when natural scrolling is disabled ([#6](https://github.com/Christian-SC26/yabai/issues/6))
+  - Added `yabai -m config space_gesture_natural_scrolling auto|on|off` to allow manual override
+
+## [7.1.34] - 2026-10-26
+### Fixed
+- **Multi-Monitor Window Drag & Drop Retiling and Gaps**:
+  - Skip retiling windows under the cursor mid-drag when crossing display boundaries (`g_mouse_state.window`), preserving drop feedback and waiting for mouse release (`MOUSE_UP`) ([asmvik#2843](https://github.com/asmvik/yabai/issues/2843))
+  - Immediately flush the vacated visible view on the source display (`window_node_flush`) to prevent lingering empty gaps
+- **Focus-Follows-Mouse Menu Lockup Prevention**:
+  - Track open menus per application process (`open_menus` on `struct application`) instead of a single global counter, preventing permanent autofocus lockouts when apps crash or close menus without posting notifications ([asmvik#2834](https://github.com/asmvik/yabai/issues/2834))
+  - Clear application menu counts on `APPLICATION_TERMINATED`
+  - Added `event_loop_reset_open_menus()` to allow immediate recovery whenever `yabai -m config focus_follows_mouse` is set
+- **Tracking Windows Restored on Inactive Spaces at Launch**:
+  - Call `window_manager_add_existing_application_windows` on application launch to discover windows restored on inactive spaces via remote token fallback, resolving untracked windows after background updates ([asmvik#2833](https://github.com/asmvik/yabai/issues/2833))
+- **Accurate Drop Feedback for Stack Layouts**:
+  - Map insert feedback direction to `STACK` when dragging onto a space with stack layout, accurately highlighting the entire stack instead of showing a misleading split preview ([asmvik#2840](https://github.com/asmvik/yabai/issues/2840))
+- **Scripting Addition Build Dependency in Makefile**:
+  - Add `arm64_payload.m`, `x64_payload.m`, and `common.h` to `OSAX_SRC` make prerequisites to prevent stale payload caching and version-mismatch Dock restart loops ([asmvik#2846](https://github.com/asmvik/yabai/issues/2846))
+
+## [7.1.33] - 2026-10-26
+### Fixed
+- **BSP Split Live Mouse Resizing Performance & Smoothness**:
+  - Respect `animate = false` during live interactive BSP split resizing (`MOUSE_DRAGGED`), avoiding redundant `CVDisplayLink` animation cycles, thread creation, window proxies, and screenshot captures ([#5](https://github.com/Christian-SC26/yabai/issues/5))
+  - Added `view_flush_direct` and `window_node_flush_direct` to immediately position resized windows via Accessibility APIs
+  - Optimize layout updates to skip redundant Accessibility IPC calls for windows whose geometry did not change
+  - Added drag and mouse move event coalescing in `event_loop_run` to prevent event queue buildup from high-polling-rate mice and Apple trackpads
+  - Set 30 FPS (`33 ms`) update rate for multi-window live BSP resizing to reduce IPC overhead on running applications, while preserving 60 FPS (`16 ms`) for floating and lone tiled windows
+
+### Added
+- **Configurable Live vs Classic BSP Resizing (`mouse_bsp_live_resize`)**:
+  - Added `yabai -m config mouse_bsp_live_resize <on|off>` (alias `mouse_live_resize`)
+  - `on` (default): Real-time live split adjustment with neighboring windows updating as you drag
+  - `off`: Classic yabai behavior, resizing only the grabbed window live and snapping neighboring windows to the BSP grid upon mouse release (`MOUSE_UP`)
+
+## [7.1.32] - 2026-10-25
+### Fixed
+- **Mission Control Window Focus & Menu Bar Synchronization**:
+  - Prevent spurious window focus shifts and menu bar desynchronization caused by hovering thumbnails in Mission Control
+  - Intercept and suppress synthetic window activations during and immediately after Mission Control cancellation gestures
+  - Force macOS front application and menu bar owner back to the previously active window upon Mission Control exit
+  - Ensure thread-safe Mission Control detection across event tap and event loop threads
+- **Configuration & Space Switching Defaults**:
+  - Restore default `skip_window_focus_animation` to `off` (`false`) to prevent unwanted space jumps when activating applications with off-space windows ([#4](https://github.com/Christian-SC26/yabai/issues/4))
+  - Preserve original upstream documentation behavior for scripting addition setups and document opening workflows
+
+## [7.1.31] - 2026-10-25
+### Fixed
+- **Scripting Addition (SIP OFF) macOS 27 Handshake & Validation Compatibility**:
+  - Dynamically adapt expected capability mask based on the running macOS version (`OSAX_ATTRIB_REDUCED` = `0x4D` on macOS 27.2+, `OSAX_ATTRIB_ALL` = `0x7F` on macOS <= 27.1), resolving `--load-sa` validation failure (`payload (0x4D) doesn't support this macOS version!`) on macOS 27.2+ ([#3](https://github.com/Christian-SC26/yabai/issues/3))
+  - Restored verified hook patterns and offsets (`dppm`, `move_space`, `set_front_window`) for macOS 27.0 and 27.1 in `arm64_payload.m` while keeping them safely guarded on macOS 27.2+
+- **Focus & Menu Bar Owner Synchronization**:
+  - Synchronize menu bar application owner with the focused window across spaces to prevent menu bar title and status desynchronization
+  - Eliminate focus theft during rapid application switching and trackpad gestures
+- **Space Switching & Gesture Rate Limiting**:
+  - Ensure instant 1st-press responsiveness for space switching hotkeys
+  - Guard against runaway space switching loops and ping-pong oscillation during rapid multi-touch gestures
+  - Restore correct focus when dismissing Mission Control
+
+## [7.1.30] - 2026-09-29
+### Fixed
+- **Mouse Handler Teardown Race & Crash Guard**:
+  - Explicitly retain the mouse handler thread's `CFRunLoopRef` on creation and release it only after `pthread_join()` in `mouse_handler_end()` ([#2](https://github.com/Christian-SC26/yabai/pull/2))
+  - Resolves a use-after-free crash (`EXC_BREAKPOINT / SIGTRAP` in `__CFCheckCFInfoPACSignature` / `CFRunLoopRemoveSource`) during rapid reconfiguration of `focus_follows_mouse` or mouse rules on modern macOS / Apple Silicon
+
+## [7.1.29] - 2026-09-26
 ### Changed
-- Fixed mission control detection for macOS 27 Golden Gate [#2851](https://github.com/asmvik/yabai/issues/2851)
-- Apply macOS Tahoe compatibility fixes to macOS 27 Golden Gate
+- **Scripting Addition (SIP OFF) macOS 27 Enhancements**:
+  - Added support for `arm64e.x1` slice on modern Apple Silicon chips (M4 and newer) by wildcarding function prologues (`?? ?? ?? ??`) to match both `pacibsp` and `pacibsppc` instructions during `Dock.app` opcode scanning [#2832](https://github.com/asmvik/yabai/issues/2832)
+  - Corrected `currentSpaceForDisplay:` invocation in OSAX payload to pass `CGDirectDisplayID` resolved via `-[Spaces displayForSPID:]`, matching the macOS 27.2 `@20@0:8I16` signature
+  - Added NULL/nil guards across `do_space_move`, `do_space_destroy`, `do_space_create`, and `do_space_focus` to prevent `Dock.app` crashes when handling unknown or disappearing spaces
+  - Calibrated pattern scan offsets for `add_space`, `remove_space`, and space transition animation duration on macOS 27.2
+
+## [7.1.28] - 2026-09-26
+### Changed
+- **Clean Instant Space Switching with SIP Enabled on macOS 27 (Golden Gate)**:
+  - Instant space switching (`yabai -m space --focus <index|recent|prev|next>`) works fully out-of-the-box with System Integrity Protection (SIP) enabled, with no animation delay and without requiring SIP disabling or scripting addition injection.
+  - Implemented reverse-engineered IOHIDSystemQueue fluid touch gesture serialization (field 4205 payload) with calibrated polarity and multi-step phase timing (1ms phase, 25ms step intervals), ensuring seamless multi-space transitions (e.g., 1 -> 3, 4 -> 1).
+  - Fixed ghost window duplication and menu bar stacking artifacts by synchronizing transitions through Dock's native space pipeline rather than isolated display space switching.
+  - Automatically enables required horizontal trackpad gesture preference if missing, ensuring smooth gesture dispatch by `Dock.app`.
+  - Seamlessly falls back to scripting addition payload when running with SIP disabled.
+
+## [7.1.27] - 2026-09-22
+### Changed
+- Full support for macOS 27 beta 2 (macOS 27.2, build 26B5091g) Dock.app opcode offsets, pattern signatures, and updated `Dock.Spaces` selectors (`currentSpaceForDisplay:`)
+- Fix Dock crash (SIGABRT unrecognized selector) when switching spaces on macOS 27 beta 2
+- Add resilient fallback for display space lookup via `_displayUUID` and `currentSpace`
+
+### Added
+- Save and restore multi-space workspace sessions via `yabai -m space --save-session [<name|path>]`, `--load-session [<name|path>]`, and `--dump-session`, as well as individual space layout templates via `--save-layout`, `--load-layout`, and `--dump-layout` [#902](https://github.com/asmvik/yabai/issues/902)
+- Smooth live 60 FPS mouse resizing with real-time BSP grid border dragging across sibling nodes [#2712](https://github.com/asmvik/yabai/issues/2712) [#2714](https://github.com/asmvik/yabai/issues/2714)
+- Rule option `ffm=off` / `focus_follows_mouse=off` to exclude specific applications or windows from focus-follows-mouse [#2750](https://github.com/asmvik/yabai/issues/2750)
+- Full support for macOS 27 Golden Gate space switching and scripting addition injection into Dock.app [#2846](https://github.com/asmvik/yabai/issues/2846) [#2844](https://github.com/asmvik/yabai/issues/2844) [#2841](https://github.com/asmvik/yabai/issues/2841) [#2840](https://github.com/asmvik/yabai/issues/2840) [#2837](https://github.com/asmvik/yabai/issues/2837) [#2824](https://github.com/asmvik/yabai/issues/2824)
+- Automatic detection and cleanup of legacy `com.koekeishiya.yabai` launchd service on service install/start/restart/stop [#2808](https://github.com/asmvik/yabai/issues/2808)
+
+### Changed
+- Prevent space jump gestures when focusing sticky / Picture-in-Picture windows with `skip_window_focus_animation` enabled [#2825](https://github.com/asmvik/yabai/issues/2825)
+- Fix frame recalculation and animation when dragging the only window on a space into another space with `mouse_drop_action warp` [#2817](https://github.com/asmvik/yabai/issues/2817)
+- Run the mouse event tap on its own thread with a dedicated CFRunLoop so clicks are no longer held or dropped while the main thread is blocked in an Accessibility request [#2829](https://github.com/asmvik/yabai/issues/2829)
+- Prevent launchd restart loop when another yabai instance is already running by detecting lock owner PID via `fcntl(F_GETLK)` and exiting cleanly with code 0 [#2808](https://github.com/asmvik/yabai/issues/2808)
+- Flush root view and validate space on window close to eliminate empty BSP gaps and clean up zombie windows [#2828](https://github.com/asmvik/yabai/issues/2828)
+- Fix windowed-fullscreen mode to respect `external_bar` top and bottom padding [#2776](https://github.com/asmvik/yabai/issues/2776)
+- Fix scratchpad `--toggle` jumping back to previous space by waiting for asynchronous space assignment before focusing with raise [#2807](https://github.com/asmvik/yabai/issues/2807)
+- Fix BSP retiling and geometry recalculation when exiting fullscreen or zoom-fullscreen [#2758](https://github.com/asmvik/yabai/issues/2758) [#2576](https://github.com/asmvik/yabai/issues/2576) [#2653](https://github.com/asmvik/yabai/issues/2653) [#2716](https://github.com/asmvik/yabai/issues/2716)
 - Fixed scripting-addition *add_space* pattern for macOS 26.6 Apple Silicon arm64 [#2799](https://github.com/asmvik/yabai/issues/2799)
 - Fixed minor memory leak on space destruction, and added a few missing null checks to SkyLight API calls [#2791](https://github.com/asmvik/yabai/issues/2791)
 
@@ -813,109 +1032,128 @@ The *window_destroyed* signal is now triggered for windows that are implicitly d
 ### Added
 - First official release
 
-[Unreleased]: https://github.com/asmvik/yabai/compare/v7.1.25...HEAD
-[7.1.25]: https://github.com/asmvik/yabai/compare/v7.1.24...v7.1.25
-[7.1.24]: https://github.com/asmvik/yabai/compare/v7.1.23...v7.1.24
-[7.1.23]: https://github.com/asmvik/yabai/compare/v7.1.22...v7.1.23
-[7.1.22]: https://github.com/asmvik/yabai/compare/v7.1.21...v7.1.22
-[7.1.21]: https://github.com/asmvik/yabai/compare/v7.1.20...v7.1.21
-[7.1.20]: https://github.com/asmvik/yabai/compare/v7.1.19...v7.1.20
-[7.1.19]: https://github.com/asmvik/yabai/compare/v7.1.18...v7.1.19
-[7.1.18]: https://github.com/asmvik/yabai/compare/v7.1.17...v7.1.18
-[7.1.17]: https://github.com/asmvik/yabai/compare/v7.1.16...v7.1.17
-[7.1.16]: https://github.com/asmvik/yabai/compare/v7.1.15...v7.1.16
-[7.1.15]: https://github.com/asmvik/yabai/compare/v7.1.14...v7.1.15
-[7.1.14]: https://github.com/asmvik/yabai/compare/v7.1.13...v7.1.14
-[7.1.13]: https://github.com/asmvik/yabai/compare/v7.1.12...v7.1.13
-[7.1.12]: https://github.com/asmvik/yabai/compare/v7.1.11...v7.1.12
-[7.1.11]: https://github.com/asmvik/yabai/compare/v7.1.10...v7.1.11
-[7.1.10]: https://github.com/asmvik/yabai/compare/v7.1.9...v7.1.10
-[7.1.9]: https://github.com/asmvik/yabai/compare/v7.1.8...v7.1.9
-[7.1.8]: https://github.com/asmvik/yabai/compare/v7.1.7...v7.1.8
-[7.1.7]: https://github.com/asmvik/yabai/compare/v7.1.6...v7.1.7
-[7.1.6]: https://github.com/asmvik/yabai/compare/v7.1.5...v7.1.6
-[7.1.5]: https://github.com/asmvik/yabai/compare/v7.1.4...v7.1.5
-[7.1.4]: https://github.com/asmvik/yabai/compare/v7.1.3...v7.1.4
-[7.1.3]: https://github.com/asmvik/yabai/compare/v7.1.2...v7.1.3
-[7.1.2]: https://github.com/asmvik/yabai/compare/v7.1.1...v7.1.2
-[7.1.1]: https://github.com/asmvik/yabai/compare/v7.1.0...v7.1.1
-[7.1.0]: https://github.com/asmvik/yabai/compare/v7.0.4...v7.1.0
-[7.0.4]: https://github.com/asmvik/yabai/compare/v7.0.3...v7.0.4
-[7.0.3]: https://github.com/asmvik/yabai/compare/v7.0.2...v7.0.3
-[7.0.2]: https://github.com/asmvik/yabai/compare/v7.0.1...v7.0.2
-[7.0.1]: https://github.com/asmvik/yabai/compare/v7.0.0...v7.0.1
-[7.0.0]: https://github.com/asmvik/yabai/compare/v6.0.15...v7.0.0
-[6.0.15]: https://github.com/asmvik/yabai/compare/v6.0.14...v6.0.15
-[6.0.14]: https://github.com/asmvik/yabai/compare/v6.0.13...v6.0.14
-[6.0.13]: https://github.com/asmvik/yabai/compare/v6.0.12...v6.0.13
-[6.0.12]: https://github.com/asmvik/yabai/compare/v6.0.11...v6.0.12
-[6.0.11]: https://github.com/asmvik/yabai/compare/v6.0.10...v6.0.11
-[6.0.10]: https://github.com/asmvik/yabai/compare/v6.0.9...v6.0.10
-[6.0.9]: https://github.com/asmvik/yabai/compare/v6.0.8...v6.0.9
-[6.0.8]: https://github.com/asmvik/yabai/compare/v6.0.7...v6.0.8
-[6.0.7]: https://github.com/asmvik/yabai/compare/v6.0.6...v6.0.7
-[6.0.6]: https://github.com/asmvik/yabai/compare/v6.0.5...v6.0.6
-[6.0.5]: https://github.com/asmvik/yabai/compare/v6.0.4...v6.0.5
-[6.0.4]: https://github.com/asmvik/yabai/compare/v6.0.3...v6.0.4
-[6.0.3]: https://github.com/asmvik/yabai/compare/v6.0.2...v6.0.3
-[6.0.2]: https://github.com/asmvik/yabai/compare/v6.0.1...v6.0.2
-[6.0.1]: https://github.com/asmvik/yabai/compare/v6.0.0...v6.0.1
-[6.0.0]: https://github.com/asmvik/yabai/compare/v5.0.9...v6.0.0
-[5.0.9]: https://github.com/asmvik/yabai/compare/v5.0.8...v5.0.9
-[5.0.8]: https://github.com/asmvik/yabai/compare/v5.0.7...v5.0.8
-[5.0.7]: https://github.com/asmvik/yabai/compare/v5.0.6...v5.0.7
-[5.0.6]: https://github.com/asmvik/yabai/compare/v5.0.5...v5.0.6
-[5.0.5]: https://github.com/asmvik/yabai/compare/v5.0.4...v5.0.5
-[5.0.4]: https://github.com/asmvik/yabai/compare/v5.0.3...v5.0.4
-[5.0.3]: https://github.com/asmvik/yabai/compare/v5.0.2...v5.0.3
-[5.0.2]: https://github.com/asmvik/yabai/compare/v5.0.1...v5.0.2
-[5.0.1]: https://github.com/asmvik/yabai/compare/v5.0.0...v5.0.1
-[5.0.0]: https://github.com/asmvik/yabai/compare/v4.0.4...v5.0.0
-[4.0.4]: https://github.com/asmvik/yabai/compare/v4.0.3...v4.0.4
-[4.0.3]: https://github.com/asmvik/yabai/compare/v4.0.2...v4.0.3
-[4.0.2]: https://github.com/asmvik/yabai/compare/v4.0.1...v4.0.2
-[4.0.1]: https://github.com/asmvik/yabai/compare/v4.0.0...v4.0.1
-[4.0.0]: https://github.com/asmvik/yabai/compare/v3.3.10...v4.0.0
-[3.3.10]: https://github.com/asmvik/yabai/compare/v3.3.9...v3.3.10
-[3.3.9]: https://github.com/asmvik/yabai/compare/v3.3.8...v3.3.9
-[3.3.8]: https://github.com/asmvik/yabai/compare/v3.3.7...v3.3.8
-[3.3.7]: https://github.com/asmvik/yabai/compare/v3.3.6...v3.3.7
-[3.3.6]: https://github.com/asmvik/yabai/compare/v3.3.5...v3.3.6
-[3.3.5]: https://github.com/asmvik/yabai/compare/v3.3.4...v3.3.5
-[3.3.4]: https://github.com/asmvik/yabai/compare/v3.3.3...v3.3.4
-[3.3.3]: https://github.com/asmvik/yabai/compare/v3.3.2...v3.3.3
-[3.3.2]: https://github.com/asmvik/yabai/compare/v3.3.1...v3.3.2
-[3.3.1]: https://github.com/asmvik/yabai/compare/v3.3.0...v3.3.1
-[3.3.0]: https://github.com/asmvik/yabai/compare/v3.2.1...v3.3.0
-[3.2.1]: https://github.com/asmvik/yabai/compare/v3.2.0...v3.2.1
-[3.2.0]: https://github.com/asmvik/yabai/compare/v3.1.2...v3.2.0
-[3.1.2]: https://github.com/asmvik/yabai/compare/v3.1.1...v3.1.2
-[3.1.1]: https://github.com/asmvik/yabai/compare/v3.1.0...v3.1.1
-[3.1.0]: https://github.com/asmvik/yabai/compare/v3.0.2...v3.1.0
-[3.0.2]: https://github.com/asmvik/yabai/compare/v3.0.1...v3.0.2
-[3.0.1]: https://github.com/asmvik/yabai/compare/v3.0.0...v3.0.1
-[3.0.0]: https://github.com/asmvik/yabai/compare/v2.4.3...v3.0.0
-[2.4.3]: https://github.com/asmvik/yabai/compare/v2.4.2...v2.4.3
-[2.4.2]: https://github.com/asmvik/yabai/compare/v2.4.1...v2.4.2
-[2.4.1]: https://github.com/asmvik/yabai/compare/v2.4.0...v2.4.1
-[2.4.0]: https://github.com/asmvik/yabai/compare/v2.3.0...v2.4.0
-[2.3.0]: https://github.com/asmvik/yabai/compare/v2.2.3...v2.3.0
-[2.2.3]: https://github.com/asmvik/yabai/compare/v2.2.2...v2.2.3
-[2.2.2]: https://github.com/asmvik/yabai/compare/v2.2.1...v2.2.2
-[2.2.1]: https://github.com/asmvik/yabai/compare/v2.2.0...v2.2.1
-[2.2.0]: https://github.com/asmvik/yabai/compare/v2.1.3...v2.2.0
-[2.1.3]: https://github.com/asmvik/yabai/compare/v2.1.2...v2.1.3
-[2.1.2]: https://github.com/asmvik/yabai/compare/v2.1.1...v2.1.2
-[2.1.1]: https://github.com/asmvik/yabai/compare/v2.1.0...v2.1.1
-[2.1.0]: https://github.com/asmvik/yabai/compare/v2.0.1...v2.1.0
-[2.0.1]: https://github.com/asmvik/yabai/compare/v2.0.0...v2.0.1
-[2.0.0]: https://github.com/asmvik/yabai/compare/v1.1.2...v2.0.0
-[1.1.2]: https://github.com/asmvik/yabai/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/asmvik/yabai/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/asmvik/yabai/compare/v1.0.6...v1.1.0
-[1.0.6]: https://github.com/asmvik/yabai/compare/v1.0.5...v1.0.6
-[1.0.5]: https://github.com/asmvik/yabai/compare/v1.0.4...v1.0.5
-[1.0.4]: https://github.com/asmvik/yabai/compare/v1.0.3...v1.0.4
-[1.0.3]: https://github.com/asmvik/yabai/compare/v1.0.2...v1.0.3
-[1.0.2]: https://github.com/asmvik/yabai/compare/v1.0.1...v1.0.2
-[1.0.1]: https://github.com/asmvik/yabai/releases/tag/v1.0.1
+[Unreleased]: https://github.com/Christian-SC26/yabai/compare/v7.3.5...HEAD
+[7.3.5]: https://github.com/Christian-SC26/yabai/compare/v7.3.4...v7.3.5
+[7.3.4]: https://github.com/Christian-SC26/yabai/compare/v7.3.3...v7.3.4
+[7.3.3]: https://github.com/Christian-SC26/yabai/compare/v7.3.2...v7.3.3
+[7.3.2]: https://github.com/Christian-SC26/yabai/compare/v7.3.1...v7.3.2
+[7.3.1]: https://github.com/Christian-SC26/yabai/compare/v7.3.0...v7.3.1
+[7.3.0]: https://github.com/Christian-SC26/yabai/compare/v7.2.1...v7.3.0
+[7.2.1]: https://github.com/Christian-SC26/yabai/compare/v7.2.0...v7.2.1
+[7.2.0]: https://github.com/Christian-SC26/yabai/compare/v7.1.40...v7.2.0
+[7.1.40]: https://github.com/Christian-SC26/yabai/compare/v7.1.39...v7.1.40
+[7.1.39]: https://github.com/Christian-SC26/yabai/compare/v7.1.38...v7.1.39
+[7.1.38]: https://github.com/Christian-SC26/yabai/compare/v7.1.37...v7.1.38
+[7.1.37]: https://github.com/Christian-SC26/yabai/compare/v7.1.36...v7.1.37
+[7.1.36]: https://github.com/Christian-SC26/yabai/compare/v7.1.35...v7.1.36
+[7.1.35]: https://github.com/Christian-SC26/yabai/compare/v7.1.34...v7.1.35
+[7.1.34]: https://github.com/Christian-SC26/yabai/compare/v7.1.33...v7.1.34
+[7.1.33]: https://github.com/Christian-SC26/yabai/compare/v7.1.32...v7.1.33
+[7.1.32]: https://github.com/Christian-SC26/yabai/compare/v7.1.31...v7.1.32
+[7.1.31]: https://github.com/Christian-SC26/yabai/compare/v7.1.30...v7.1.31
+[7.1.26]: https://github.com/Christian-SC26/yabai/compare/v7.1.25...v7.1.26
+[7.1.25]: https://github.com/Christian-SC26/yabai/compare/v7.1.24...v7.1.25
+[7.1.24]: https://github.com/Christian-SC26/yabai/compare/v7.1.23...v7.1.24
+[7.1.23]: https://github.com/Christian-SC26/yabai/compare/v7.1.22...v7.1.23
+[7.1.22]: https://github.com/Christian-SC26/yabai/compare/v7.1.21...v7.1.22
+[7.1.21]: https://github.com/Christian-SC26/yabai/compare/v7.1.20...v7.1.21
+[7.1.20]: https://github.com/Christian-SC26/yabai/compare/v7.1.19...v7.1.20
+[7.1.19]: https://github.com/Christian-SC26/yabai/compare/v7.1.18...v7.1.19
+[7.1.18]: https://github.com/Christian-SC26/yabai/compare/v7.1.17...v7.1.18
+[7.1.17]: https://github.com/Christian-SC26/yabai/compare/v7.1.16...v7.1.17
+[7.1.16]: https://github.com/Christian-SC26/yabai/compare/v7.1.15...v7.1.16
+[7.1.15]: https://github.com/Christian-SC26/yabai/compare/v7.1.14...v7.1.15
+[7.1.14]: https://github.com/Christian-SC26/yabai/compare/v7.1.13...v7.1.14
+[7.1.13]: https://github.com/Christian-SC26/yabai/compare/v7.1.12...v7.1.13
+[7.1.12]: https://github.com/Christian-SC26/yabai/compare/v7.1.11...v7.1.12
+[7.1.11]: https://github.com/Christian-SC26/yabai/compare/v7.1.10...v7.1.11
+[7.1.10]: https://github.com/Christian-SC26/yabai/compare/v7.1.9...v7.1.10
+[7.1.9]: https://github.com/Christian-SC26/yabai/compare/v7.1.8...v7.1.9
+[7.1.8]: https://github.com/Christian-SC26/yabai/compare/v7.1.7...v7.1.8
+[7.1.7]: https://github.com/Christian-SC26/yabai/compare/v7.1.6...v7.1.7
+[7.1.6]: https://github.com/Christian-SC26/yabai/compare/v7.1.5...v7.1.6
+[7.1.5]: https://github.com/Christian-SC26/yabai/compare/v7.1.4...v7.1.5
+[7.1.4]: https://github.com/Christian-SC26/yabai/compare/v7.1.3...v7.1.4
+[7.1.3]: https://github.com/Christian-SC26/yabai/compare/v7.1.2...v7.1.3
+[7.1.2]: https://github.com/Christian-SC26/yabai/compare/v7.1.1...v7.1.2
+[7.1.1]: https://github.com/Christian-SC26/yabai/compare/v7.1.0...v7.1.1
+[7.1.0]: https://github.com/Christian-SC26/yabai/compare/v7.0.4...v7.1.0
+[7.0.4]: https://github.com/Christian-SC26/yabai/compare/v7.0.3...v7.0.4
+[7.0.3]: https://github.com/Christian-SC26/yabai/compare/v7.0.2...v7.0.3
+[7.0.2]: https://github.com/Christian-SC26/yabai/compare/v7.0.1...v7.0.2
+[7.0.1]: https://github.com/Christian-SC26/yabai/compare/v7.0.0...v7.0.1
+[7.0.0]: https://github.com/Christian-SC26/yabai/compare/v6.0.15...v7.0.0
+[6.0.15]: https://github.com/Christian-SC26/yabai/compare/v6.0.14...v6.0.15
+[6.0.14]: https://github.com/Christian-SC26/yabai/compare/v6.0.13...v6.0.14
+[6.0.13]: https://github.com/Christian-SC26/yabai/compare/v6.0.12...v6.0.13
+[6.0.12]: https://github.com/Christian-SC26/yabai/compare/v6.0.11...v6.0.12
+[6.0.11]: https://github.com/Christian-SC26/yabai/compare/v6.0.10...v6.0.11
+[6.0.10]: https://github.com/Christian-SC26/yabai/compare/v6.0.9...v6.0.10
+[6.0.9]: https://github.com/Christian-SC26/yabai/compare/v6.0.8...v6.0.9
+[6.0.8]: https://github.com/Christian-SC26/yabai/compare/v6.0.7...v6.0.8
+[6.0.7]: https://github.com/Christian-SC26/yabai/compare/v6.0.6...v6.0.7
+[6.0.6]: https://github.com/Christian-SC26/yabai/compare/v6.0.5...v6.0.6
+[6.0.5]: https://github.com/Christian-SC26/yabai/compare/v6.0.4...v6.0.5
+[6.0.4]: https://github.com/Christian-SC26/yabai/compare/v6.0.3...v6.0.4
+[6.0.3]: https://github.com/Christian-SC26/yabai/compare/v6.0.2...v6.0.3
+[6.0.2]: https://github.com/Christian-SC26/yabai/compare/v6.0.1...v6.0.2
+[6.0.1]: https://github.com/Christian-SC26/yabai/compare/v6.0.0...v6.0.1
+[6.0.0]: https://github.com/Christian-SC26/yabai/compare/v5.0.9...v6.0.0
+[5.0.9]: https://github.com/Christian-SC26/yabai/compare/v5.0.8...v5.0.9
+[5.0.8]: https://github.com/Christian-SC26/yabai/compare/v5.0.7...v5.0.8
+[5.0.7]: https://github.com/Christian-SC26/yabai/compare/v5.0.6...v5.0.7
+[5.0.6]: https://github.com/Christian-SC26/yabai/compare/v5.0.5...v5.0.6
+[5.0.5]: https://github.com/Christian-SC26/yabai/compare/v5.0.4...v5.0.5
+[5.0.4]: https://github.com/Christian-SC26/yabai/compare/v5.0.3...v5.0.4
+[5.0.3]: https://github.com/Christian-SC26/yabai/compare/v5.0.2...v5.0.3
+[5.0.2]: https://github.com/Christian-SC26/yabai/compare/v5.0.1...v5.0.2
+[5.0.1]: https://github.com/Christian-SC26/yabai/compare/v5.0.0...v5.0.1
+[5.0.0]: https://github.com/Christian-SC26/yabai/compare/v4.0.4...v5.0.0
+[4.0.4]: https://github.com/Christian-SC26/yabai/compare/v4.0.3...v4.0.4
+[4.0.3]: https://github.com/Christian-SC26/yabai/compare/v4.0.2...v4.0.3
+[4.0.2]: https://github.com/Christian-SC26/yabai/compare/v4.0.1...v4.0.2
+[4.0.1]: https://github.com/Christian-SC26/yabai/compare/v4.0.0...v4.0.1
+[4.0.0]: https://github.com/Christian-SC26/yabai/compare/v3.3.10...v4.0.0
+[3.3.10]: https://github.com/Christian-SC26/yabai/compare/v3.3.9...v3.3.10
+[3.3.9]: https://github.com/Christian-SC26/yabai/compare/v3.3.8...v3.3.9
+[3.3.8]: https://github.com/Christian-SC26/yabai/compare/v3.3.7...v3.3.8
+[3.3.7]: https://github.com/Christian-SC26/yabai/compare/v3.3.6...v3.3.7
+[3.3.6]: https://github.com/Christian-SC26/yabai/compare/v3.3.5...v3.3.6
+[3.3.5]: https://github.com/Christian-SC26/yabai/compare/v3.3.4...v3.3.5
+[3.3.4]: https://github.com/Christian-SC26/yabai/compare/v3.3.3...v3.3.4
+[3.3.3]: https://github.com/Christian-SC26/yabai/compare/v3.3.2...v3.3.3
+[3.3.2]: https://github.com/Christian-SC26/yabai/compare/v3.3.1...v3.3.2
+[3.3.1]: https://github.com/Christian-SC26/yabai/compare/v3.3.0...v3.3.1
+[3.3.0]: https://github.com/Christian-SC26/yabai/compare/v3.2.1...v3.3.0
+[3.2.1]: https://github.com/Christian-SC26/yabai/compare/v3.2.0...v3.2.1
+[3.2.0]: https://github.com/Christian-SC26/yabai/compare/v3.1.2...v3.2.0
+[3.1.2]: https://github.com/Christian-SC26/yabai/compare/v3.1.1...v3.1.2
+[3.1.1]: https://github.com/Christian-SC26/yabai/compare/v3.1.0...v3.1.1
+[3.1.0]: https://github.com/Christian-SC26/yabai/compare/v3.0.2...v3.1.0
+[3.0.2]: https://github.com/Christian-SC26/yabai/compare/v3.0.1...v3.0.2
+[3.0.1]: https://github.com/Christian-SC26/yabai/compare/v3.0.0...v3.0.1
+[3.0.0]: https://github.com/Christian-SC26/yabai/compare/v2.4.3...v3.0.0
+[2.4.3]: https://github.com/Christian-SC26/yabai/compare/v2.4.2...v2.4.3
+[2.4.2]: https://github.com/Christian-SC26/yabai/compare/v2.4.1...v2.4.2
+[2.4.1]: https://github.com/Christian-SC26/yabai/compare/v2.4.0...v2.4.1
+[2.4.0]: https://github.com/Christian-SC26/yabai/compare/v2.3.0...v2.4.0
+[2.3.0]: https://github.com/Christian-SC26/yabai/compare/v2.2.3...v2.3.0
+[2.2.3]: https://github.com/Christian-SC26/yabai/compare/v2.2.2...v2.2.3
+[2.2.2]: https://github.com/Christian-SC26/yabai/compare/v2.2.1...v2.2.2
+[2.2.1]: https://github.com/Christian-SC26/yabai/compare/v2.2.0...v2.2.1
+[2.2.0]: https://github.com/Christian-SC26/yabai/compare/v2.1.3...v2.2.0
+[2.1.3]: https://github.com/Christian-SC26/yabai/compare/v2.1.2...v2.1.3
+[2.1.2]: https://github.com/Christian-SC26/yabai/compare/v2.1.1...v2.1.2
+[2.1.1]: https://github.com/Christian-SC26/yabai/compare/v2.1.0...v2.1.1
+[2.1.0]: https://github.com/Christian-SC26/yabai/compare/v2.0.1...v2.1.0
+[2.0.1]: https://github.com/Christian-SC26/yabai/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/Christian-SC26/yabai/compare/v1.1.2...v2.0.0
+[1.1.2]: https://github.com/Christian-SC26/yabai/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/Christian-SC26/yabai/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/Christian-SC26/yabai/compare/v1.0.6...v1.1.0
+[1.0.6]: https://github.com/Christian-SC26/yabai/compare/v1.0.5...v1.0.6
+[1.0.5]: https://github.com/Christian-SC26/yabai/compare/v1.0.4...v1.0.5
+[1.0.4]: https://github.com/Christian-SC26/yabai/compare/v1.0.3...v1.0.4
+[1.0.3]: https://github.com/Christian-SC26/yabai/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/Christian-SC26/yabai/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/Christian-SC26/yabai/releases/tag/v1.0.1

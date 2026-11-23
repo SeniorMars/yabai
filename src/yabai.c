@@ -21,8 +21,8 @@
 #define HELP_OPT_SHRT           "-h"
 
 #define MAJOR  7
-#define MINOR  1
-#define PATCH 25
+#define MINOR  3
+#define PATCH  5
 
 struct signal *g_signal_event[SIGNAL_TYPE_COUNT];
 struct process_manager g_process_manager;
@@ -175,7 +175,17 @@ static inline bool configure_settings_and_acquire_lock(void)
         .l_whence = SEEK_SET
     };
 
-    return fcntl(handle, F_SETLK, &lockfd) != -1;
+    if (fcntl(handle, F_SETLK, &lockfd) == -1) {
+        lockfd.l_type = F_WRLCK;
+        if (fcntl(handle, F_GETLK, &lockfd) != -1 && lockfd.l_pid > 0) {
+            warn("yabai: another instance of yabai is already running (PID %d)! abort..\n", lockfd.l_pid);
+        } else {
+            warn("yabai: could not acquire lock-file! abort..\n");
+        }
+        return false;
+    }
+
+    return true;
 }
 #pragma clang diagnostic pop
 
@@ -198,7 +208,7 @@ static void parse_arguments(int argc, char **argv)
                         "    --version, -v          Print version to stdout and exit.\n"
                         "    --help, -h             Print options to stdout and exit.\n"
                         "Type `man yabai` for more information, or visit: "
-                        "https://github.com/asmvik/yabai/blob/v%d.%d.%d/doc/yabai.asciidoc\n", MAJOR, MINOR, PATCH);
+                        "https://github.com/Christian-SC26/yabai/blob/v%d.%d.%d/doc/yabai.asciidoc\n", MAJOR, MINOR, PATCH);
         exit(EXIT_SUCCESS);
     }
 
@@ -286,7 +296,7 @@ int main(int argc, char **argv)
     }
 
     if (!configure_settings_and_acquire_lock()) {
-        error("yabai: could not acquire lock-file! abort..\n");
+        exit(0);
     }
 
     if (!event_loop_begin(&g_event_loop)) {
@@ -313,34 +323,38 @@ int main(int argc, char **argv)
         workspace_is_macos_ventura() ||
         workspace_is_macos_sonoma() ||
         workspace_is_macos_sequoia() ||
-        workspace_is_macos_tahoe() ||
-        workspace_is_macos_goldengate()) {
+        (workspace_is_macos_tahoe() || workspace_is_macos_goldengate())) {
         mission_control_observe();
 
         if (workspace_is_macos_ventura() ||
             workspace_is_macos_sonoma() ||
             workspace_is_macos_sequoia() ||
-            workspace_is_macos_tahoe() ||
-            workspace_is_macos_goldengate()) {
+            (workspace_is_macos_tahoe() || workspace_is_macos_goldengate())) {
             SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 1327, NULL);
             SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 1328, NULL);
         }
-    } else {
-        SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 1204, NULL);
     }
 
+    SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 1204, NULL);
     SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 808, NULL);
     SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 1202, NULL);
 
-    if (workspace_is_macos_sequoia() || workspace_is_macos_tahoe() || workspace_is_macos_goldengate()) {
+    // NOTE: 808 fires only for a re-order among windows already ordered in; a hidden tab coming
+    // forward takes the ordered-in transition instead, which posts 815 and a 1325/1326 pair.
+    SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 815, NULL);
+    SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 1325, NULL);
+    SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 1326, NULL);
+
+    if (workspace_is_macos_sequoia() || (workspace_is_macos_tahoe() || workspace_is_macos_goldengate())) {
         SLSRegisterConnectionNotifyProc(g_connection, connection_handler, 804, NULL);
     }
 
     window_manager_init(&g_window_manager);
     space_manager_begin(&g_space_manager);
     window_manager_begin(&g_space_manager, &g_window_manager);
+    window_manager_report_untracked_windows(&g_window_manager, NULL, "startup");
 
-    if (workspace_is_macos_sequoia() || workspace_is_macos_tahoe() || workspace_is_macos_goldengate()) {
+    if (workspace_is_macos_sequoia() || (workspace_is_macos_tahoe() || workspace_is_macos_goldengate())) {
         update_window_notifications();
     }
 
