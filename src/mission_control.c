@@ -188,7 +188,11 @@ static struct {
     bool cached_state;
 } g_mission_control_active_cache;
 
-static inline bool mission_control_is_active(void)
+//
+// NOTE: the mouse event tap runs on its own thread and must not read the window
+// table, so it records the Mission Control state through the event tap variant.
+//
+static bool mission_control_is_active_on_thread(bool on_event_tap)
 {
     static pthread_mutex_t mc_mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -263,7 +267,7 @@ static inline bool mission_control_is_active(void)
     }
 
     if (in_mc && g_mission_control_mode == MISSION_CONTROL_MODE_INACTIVE) {
-        mission_control_record_state();
+        mission_control_record_state_on_thread(on_event_tap);
         g_mission_control_mode = MISSION_CONTROL_MODE_SHOW;
         __atomic_store_n(&g_mission_control_posted_exit, false, __ATOMIC_RELEASE);
         event_loop_post(&g_event_loop, MISSION_CONTROL_ENTER, NULL, 0);
@@ -276,4 +280,14 @@ static inline bool mission_control_is_active(void)
     bool res = in_mc || (g_mission_control_mode != MISSION_CONTROL_MODE_INACTIVE);
     pthread_mutex_unlock(&mc_mutex);
     return res;
+}
+
+static inline bool mission_control_is_active(void)
+{
+    return mission_control_is_active_on_thread(false);
+}
+
+static inline bool mission_control_is_active_from_event_tap(void)
+{
+    return mission_control_is_active_on_thread(true);
 }

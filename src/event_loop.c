@@ -685,7 +685,7 @@ allow:
     }
 
     if (!window) {
-        if (dt_mc_exit_ms < 800) {
+        if (dt_mc_exit_ms < 800 && !mouse_clicked) {
             struct window *curr_win = window_manager_find_window_on_space_by_rank_filtering_window(&g_window_manager, g_space_manager.current_space_id, 1, 0);
             if (curr_win) {
                 debug("%s: suppressing front switch to %s with no windows on current space %lld, restoring %s %d\n",
@@ -713,6 +713,12 @@ allow:
         g_window_manager.focused_window_id = 0;
         g_window_manager.focused_window_psn = application->psn;
         g_mouse_state.ffm_window_id = 0;
+
+        // NOTE: the focused window may be one yabai has not seen created yet; focus it once it is.
+        if (application_focused_window_id && !window_manager_find_window(&g_window_manager, application_focused_window_id)) {
+            window_manager_add_lost_focused_event(&g_window_manager, application_focused_window_id);
+        }
+
         window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, g_space_manager.current_space_id);
         return;
     }
@@ -1254,7 +1260,19 @@ static EVENT_HANDLER(WINDOW_FOCUSED)
     uint64_t sid = window_space(window->id);
 
     if (!is_sticky && sid && !space_is_visible(sid)) {
-        debug("%s: %s %d is on invisible space %lld, skipping focus assignment\n", __FUNCTION__, window->application->name, window->id, sid);
+        debug("%s: %s %d is on invisible space %lld, deferring focus assignment\n", __FUNCTION__, window->application->name, window->id, sid);
+
+        //
+        // NOTE: SPACE_CHANGED applies the focus once the space is visible. Only follow to the space
+        // ourselves when asked to with skip_window_focus_animation, as upstream did; doing it always
+        // made focus fight across spaces.
+        //
+
+        window_manager_add_lost_focused_event(&g_window_manager, window->id);
+        if (g_space_manager.skip_window_focus_animation) {
+            SLSSpaceSetFrontPSN(g_connection, sid, window->application->psn);
+            space_manager_focus_space_using_gesture(space_display_id(sid), sid);
+        }
         return;
     }
 
@@ -2661,6 +2679,10 @@ static EVENT_HANDLER(MISSION_CONTROL_EXIT)
         __atomic_store_n(&g_mission_control_prev_wid, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&g_mission_control_prev_sid, 0, __ATOMIC_RELEASE);
         __atomic_store_n(&g_mission_control_prev_pid, 0, __ATOMIC_RELEASE);
+    });
+
+    // NOTE: keep the click for as long as APPLICATION_FRONT_SWITCHED may still undo a front switch (800ms).
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.8f * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         __atomic_store_n(&g_mission_control_mouse_clicked, false, __ATOMIC_RELEASE);
     });
 }

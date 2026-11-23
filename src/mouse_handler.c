@@ -30,7 +30,7 @@ static MOUSE_HANDLER(mouse_handler)
     } break;
     case kCGEventLeftMouseDown: {
         extern volatile bool g_mission_control_mouse_clicked;
-        if (mission_control_is_active()) {
+        if (mission_control_is_active_from_event_tap()) {
             __atomic_store_n(&g_mission_control_mouse_clicked, true, __ATOMIC_RELEASE);
         }
         uint8_t mod = mouse_mod_from_cgflags(CGEventGetFlags(event));

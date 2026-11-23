@@ -1409,7 +1409,13 @@ void window_manager_focus_window_with_raise(ProcessSerialNumber *window_psn, uin
         }
     }
 
+    //
+    // NOTE: activating the application keeps the menu bar in sync, but it brings the application's
+    // own key window forward; make the requested window key so that keyboard input goes to it.
+    //
+
     _SLPSSetFrontProcessWithOptions(window_psn, window_id, kCPSUserGenerated);
+    window_manager_make_key_window(window_psn, window_id);
     AXUIElementPerformAction(window_ref, kAXRaiseAction);
 }
 #pragma clang diagnostic pop
@@ -3031,8 +3037,18 @@ static void window_manager_validate_windows_on_space(struct window_manager *wm, 
 
             view_set_flag(view, VIEW_IS_DIRTY);
 
+            //
+            // NOTE: a window on no space is either gone (asmvik/yabai#2828: a missed destroy leaves a gap)
+            // or in transition, moving between spaces or into fullscreen. Only the AX element of a window
+            // that is gone reports itself invalid, so do not fake a destroy for one that is still alive.
+            //
+
             if (!window_space(window->id)) {
-                if (__sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
+                CFTypeRef role = NULL;
+                AXError ax_result = AXUIElementCopyAttributeValue(window->ref, kAXRoleAttribute, &role);
+                if (role) CFRelease(role);
+
+                if (ax_result == kAXErrorInvalidUIElement && __sync_bool_compare_and_swap(&window->id_ptr, &window->id, NULL)) {
                     event_loop_post(&g_event_loop, WINDOW_DESTROYED, window, 0);
                 }
             }
