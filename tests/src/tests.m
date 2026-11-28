@@ -1292,6 +1292,7 @@ static void tests_report_early_exit(void)
 //
 static void tests_reset_shared_state(void)
 {
+    memset(&g_space_gesture, 0, sizeof(g_space_gesture));
     g_mock_uid = (uid_t)-1;
     g_mock_csr_config = -1;
     g_mock_system_log[0] = '\0';

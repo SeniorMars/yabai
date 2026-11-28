@@ -964,18 +964,24 @@ enum space_op_error space_manager_move_space_to_display(struct space_manager *sm
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+//
+// NOTE: kept at file scope rather than as statics inside the function, so that the test
+// suite can start every test without the gestures an earlier test posted.
+//
+static struct {
+    uint64_t last_sid;
+    uint64_t prev_sid;
+    uint64_t last_time;
+    int ping_pong_count;
+} g_space_gesture;
+
 bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
 {
-    static uint64_t last_gesture_sid = 0;
-    static uint64_t prev_gesture_sid = 0;
-    static uint64_t last_gesture_time = 0;
-    static int ping_pong_count = 0;
-
     uint64_t now = read_os_timer();
-    uint64_t dt_ms = (now > last_gesture_time) ? (now - last_gesture_time) / 1000000ULL : 0;
+    uint64_t dt_ms = (now > g_space_gesture.last_time) ? (now - g_space_gesture.last_time) / 1000000ULL : 0;
 
     // Guard 1: Duplicate gesture to the same space within 350ms
-    if (last_gesture_sid == new_sid && dt_ms < 350) {
+    if (g_space_gesture.last_sid == new_sid && dt_ms < 350) {
         debug("%s: skipping duplicate gesture to space %lld (dt=%llums)\n", __FUNCTION__, new_sid, dt_ms);
         return true;
     }
@@ -987,20 +993,20 @@ bool space_manager_focus_space_using_gesture(uint32_t new_did, uint64_t new_sid)
     }
 
     // Guard 3: Ping-pong oscillation breaker
-    if (new_sid == prev_gesture_sid && dt_ms < 400) {
-        ping_pong_count++;
-        if (ping_pong_count >= 2) {
+    if (new_sid == g_space_gesture.prev_sid && dt_ms < 400) {
+        g_space_gesture.ping_pong_count++;
+        if (g_space_gesture.ping_pong_count >= 2) {
             debug("%s: ping-pong oscillation detected between spaces %lld and %lld! Blocking loop.\n",
-                  __FUNCTION__, last_gesture_sid, new_sid);
+                  __FUNCTION__, g_space_gesture.last_sid, new_sid);
             return false;
         }
     } else if (dt_ms >= 500) {
-        ping_pong_count = 0;
+        g_space_gesture.ping_pong_count = 0;
     }
 
-    prev_gesture_sid = last_gesture_sid;
-    last_gesture_sid = new_sid;
-    last_gesture_time = now;
+    g_space_gesture.prev_sid = g_space_gesture.last_sid;
+    g_space_gesture.last_sid = new_sid;
+    g_space_gesture.last_time = now;
     __atomic_store_n(&__last_space_change_time, now, __ATOMIC_RELEASE);
 
     int cur_index = space_manager_mission_control_index(display_space_id(new_did));
