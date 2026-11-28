@@ -5,8 +5,6 @@ extern struct space_manager g_space_manager;
 extern struct window_manager g_window_manager;
 extern struct mouse_state g_mouse_state;
 extern enum mission_control_mode g_mission_control_mode;
-extern uint64_t g_mission_control_sid;
-extern volatile bool g_mission_control_posted_exit;
 extern int g_connection;
 extern void *g_workspace_context;
 extern int g_layer_below_window_level;
@@ -1753,38 +1751,19 @@ static EVENT_HANDLER(SLS_SPACE_CREATED)
         debug("%s: %lld, %d\n", __FUNCTION__, sid, type);
         space_manager_find_view(&g_space_manager, sid);
         event_signal_push(SIGNAL_SPACE_CREATED, context);
-    } else if (type == 3) {
-        //
-        // NOTE: on macOS 27 Mission Control lives in a space of its own (asmvik/yabai#2851).
-        // mission_control.c also detects it by polling; whichever path sees it first posts
-        // the event, and g_mission_control_posted_exit keeps the exit from running twice.
-        //
-
-        if (workspace_is_macos_goldengate()) {
-            g_mission_control_sid = sid;
-            if (g_mission_control_mode == MISSION_CONTROL_MODE_INACTIVE) {
-                debug("%s: MISSION_CONTROL_ENTER %lld\n", __FUNCTION__, sid);
-                __atomic_store_n(&g_mission_control_posted_exit, false, __ATOMIC_RELEASE);
-                event_loop_post(&g_event_loop, MISSION_CONTROL_SHOW_ALL_WINDOWS, NULL, 0);
-            }
-        }
     }
+
+    //
+    // NOTE: upstream (asmvik/yabai#2851) treats every type 3 space on macOS 27 as Mission Control.
+    // On 27.2.1 the WindowServer also creates type 3 spaces while clicking tabs and dragging in
+    // ordinary windows, so that fired a Mission Control enter/exit, and its focus restore, on
+    // ordinary clicks. Mission Control is detected by mission_control.c alone.
+    //
 }
 
 static EVENT_HANDLER(SLS_SPACE_DESTROYED)
 {
     uint64_t sid = (uint64_t)(intptr_t) context;
-
-    if (sid && sid == g_mission_control_sid) {
-        g_mission_control_sid = 0;
-        if (g_mission_control_mode != MISSION_CONTROL_MODE_INACTIVE &&
-            !__atomic_exchange_n(&g_mission_control_posted_exit, true, __ATOMIC_ACQ_REL)) {
-            debug("%s: MISSION_CONTROL_EXIT %lld\n", __FUNCTION__, sid);
-            event_loop_post(&g_event_loop, MISSION_CONTROL_EXIT, NULL, 0);
-        }
-        return;
-    }
-
     struct view *view = table_find(&g_space_manager.view, &sid);
     if (view) {
         debug("%s: %lld\n", __FUNCTION__, sid);

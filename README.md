@@ -22,7 +22,6 @@ The features below come from Christian-SC26/yabai (v7.3.5); issue links point at
 - **Native macOS tabs in one tile (7.3.0).** With `window_native_tabs on`, the tabs of Terminal, Finder, Ghostty and other apps with native tabs share one tile, so opening, switching and closing tabs no longer changes the layout ([#9](https://github.com/Christian-SC26/yabai/issues/9)).
 - **Mouse.** BSP splits resize live while you drag (`mouse_bsp_live_resize`). The mouse event tap runs on its own thread, so clicks are not dropped while an app blocks the Accessibility API.
 - **Sessions and layouts.** `yabai -m space --save-session`, `--load-session`, `--save-layout` and `--load-layout` save and restore spaces and window trees.
-- **Mission Control detection on macOS 27.** Upstream's space-based detection ([asmvik/yabai#2851](https://github.com/asmvik/yabai/issues/2851)) runs next to the fork's polling detection; whichever sees Mission Control first wins, and the exit is handled once.
 
 Full list with issue links: [CHANGELOG.md](CHANGELOG.md).
 
